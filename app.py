@@ -131,6 +131,12 @@ def soal_baru():
                              "pilihan": pilihan, "jawab": None}
 
 
+def ulangi_kuis():
+    st.session_state.benar = 0
+    st.session_state.total = 0
+    soal_baru()
+
+
 def jawab(pilihan):
     soal = st.session_state.soal
     soal["jawab"] = pilihan
@@ -148,6 +154,7 @@ with tab_kuis:
             soal_baru()
         soal = st.session_state.soal
         st.metric("Skor kamu", f"{st.session_state.benar} / {st.session_state.total}")
+        st.button("Ulangi Kuis", on_click=ulangi_kuis)
         kiri, kanan = st.columns([1, 2])
         kiri.image(soal["foto"], width="stretch")
         with kanan:
