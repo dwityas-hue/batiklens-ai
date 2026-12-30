@@ -19,6 +19,12 @@ MODELS = {
     "MobileNetV2": ("mobilenetv2.keras", keras.applications.mobilenet_v2.preprocess_input),
     "ResNet50": ("resnet50.keras", keras.applications.resnet50.preprocess_input),
 }
+FUNFACT = [
+    "Batik Indonesia diakui UNESCO pada 2 Oktober 2009.",
+    "Setiap 2 Oktober diperingati sebagai Hari Batik Nasional.",
+    "Canting adalah alat untuk melukis lilin panas pada batik tulis.",
+    "Lilin batik, disebut malam, menutup kain agar tidak terkena warna.",
+]
 st.set_page_config(page_title="BatikLens AI", page_icon="🪡", layout="wide")
 
 
@@ -94,6 +100,9 @@ st.markdown(f"""<style>
     border-right: 5px solid #C8862B; }}
 [data-testid="stSidebar"] [data-testid="stSliderThumbValue"] {{ color: #F3C976; }}
 [data-testid="stSidebar"] h2, [data-testid="stSidebar"] p, [data-testid="stSidebar"] label {{ color: #FBF6EE; }}
+[data-testid="stSidebar"] li {{ color: #FBF6EE; }}
+[data-testid="stSidebar"] a {{ color: #F3C976; }}
+[data-testid="stSidebar"] hr {{ border-color: #C8862B; }}
 [data-testid="stMainBlockContainer"] {{ background: rgba(251,246,238,0.88); }}
 [data-testid="stVerticalBlockBorderWrapper"] {{ background: #FFFDF9; border-radius: 14px; }}
 .hero {{ background: {kawung('#F3C976', 0.35)}, linear-gradient(120deg,#2E180C,#6E3614 55%,#A9661F);
@@ -119,6 +128,23 @@ with st.sidebar:
     st.header("Pengaturan")
     batas = st.slider("Batas keyakinan minimum", 0.0, 1.0, 0.5, 0.05)
     show_cam = st.checkbox("Tampilkan Grad-CAM", value=True)
+    st.divider()
+    st.session_state.setdefault("funfact", random.choice(FUNFACT))
+    st.markdown(f"**Tahukah kamu?**\n\n{st.session_state.funfact}")
+    st.divider()
+    st.markdown("""**Cara pakai**
+
+1. Upload atau foto kain batik
+2. Lihat hasil gabungan dua model
+3. Bandingkan dengan batik serupa
+
+**Tentang model**
+
+- 20 motif batik
+- MobileNetV2 + ResNet50
+- Akurasi test gabungan 45,5%
+
+[Kode di GitHub](https://github.com/dwityas-hue/batiklens-ai) · [Dataset](https://www.kaggle.com/datasets/dionisiusdh/indonesian-batik-motifs)""")
 
 tab_kenali, tab_kuis, tab_galeri, tab_performa = st.tabs(
     ["Kenali Motif", "Kuis Tebak Batik", "Galeri Motif", "Performa Model"])
