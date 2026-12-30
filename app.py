@@ -1,4 +1,6 @@
+import base64
 import json
+import random
 import time
 from pathlib import Path
 
@@ -53,12 +55,57 @@ def overlay(img, cam):
     return Image.blend(img, Image.fromarray(np.uint8(color * 255)), 0.4)
 
 
-st.markdown("""
-<div style="background:linear-gradient(120deg,#3E2313,#8B4513 60%,#C8862B);padding:30px 34px;
-            border-radius:18px;color:#FBF6EE;margin-bottom:18px">
-  <div style="font-size:2.4rem;font-weight:800">BatikLens AI</div>
-  <div>Kenali motif batik Indonesia dan cerita di baliknya, dengan MobileNetV2 dan ResNet50</div>
-</div>""", unsafe_allow_html=True)
+def fitur(model, x):
+    """Vektor ciri gambar: keluaran base model + global average pooling."""
+    pos = next(i for i, layer in enumerate(model.layers) if isinstance(layer, keras.Model))
+    v = model.layers[pos + 1](model.layers[pos](x, training=False)).numpy()[0]
+    return v / (np.linalg.norm(v) + 1e-8)
+
+
+def daftar_foto(label):
+    folder = MODEL_DIR / "contoh"
+    return sorted(folder.glob(f"{label}_*.jpg")) or sorted(folder.glob(f"{label}.jpg"))
+
+
+@st.cache_resource(show_spinner="Menyiapkan foto pembanding...")
+def indeks_galeri(labels):
+    model = load_model(MODELS["MobileNetV2"][0])
+    preprocess = MODELS["MobileNetV2"][1]
+    data = [(label, f) for label in labels for f in daftar_foto(label)]
+    vektor = [fitur(model, prepare(Image.open(f).convert("RGB"), preprocess)) for _, f in data]
+    return data, np.array(vektor)
+
+
+def kawung(warna, opacity):
+    """Pola kawung (empat kelopak) sebagai latar SVG."""
+    kelopak = "".join(
+        f"<ellipse cx='30' cy='15' rx='9' ry='14' transform='rotate({d} 30 30)'/>"
+        for d in (45, 135, 225, 315))
+    svg = (f"<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'>"
+           f"<g fill='none' stroke='{warna}' stroke-width='1.6' opacity='{opacity}'>{kelopak}"
+           f"<circle cx='30' cy='30' r='3'/><circle cx='0' cy='0' r='4'/><circle cx='60' cy='0' r='4'/>"
+           f"<circle cx='0' cy='60' r='4'/><circle cx='60' cy='60' r='4'/></g></svg>")
+    return f'url("data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}")'
+
+
+st.markdown(f"""<style>
+.stApp {{ background-image: {kawung('#8B4513', 0.07)}; }}
+[data-testid="stSidebar"] {{ background-color: #3E2313; background-image: {kawung('#E0A84E', 0.16)};
+    border-right: 5px solid #C8862B; }}
+[data-testid="stSidebar"] [data-testid="stSliderThumbValue"] {{ color: #F3C976; }}
+[data-testid="stSidebar"] h2, [data-testid="stSidebar"] p, [data-testid="stSidebar"] label {{ color: #FBF6EE; }}
+[data-testid="stMainBlockContainer"] {{ background: rgba(251,246,238,0.88); }}
+[data-testid="stVerticalBlockBorderWrapper"] {{ background: #FFFDF9; border-radius: 14px; }}
+.hero {{ background: {kawung('#F3C976', 0.35)}, linear-gradient(120deg,#2E180C,#6E3614 55%,#A9661F);
+    padding: 36px 34px; border-radius: 18px; border: 4px double #F3C976; color: #FBF6EE;
+    text-align: center; box-shadow: 0 8px 22px rgba(62,35,19,.25); }}
+.hero h1 {{ color: #FBF6EE; font-family: Georgia, serif; font-size: 2.8rem; margin: 0; padding: 0; }}
+.pita {{ height: 26px; margin: 10px 0 18px; background: {kawung('#8B4513', 0.9)};
+    background-size: 26px 26px; }}
+</style>
+<div class="hero"><h1>BatikLens AI</h1>
+<div>Kenali motif batik Indonesia dan cerita di baliknya, dengan MobileNetV2 dan ResNet50</div></div>
+<div class="pita"></div>""", unsafe_allow_html=True)
 
 files = [f for f, _ in MODELS.values()] + ["class_names.json"]
 if not all((MODEL_DIR / f).exists() for f in files):
@@ -73,18 +120,65 @@ with st.sidebar:
     batas = st.slider("Batas keyakinan minimum", 0.0, 1.0, 0.5, 0.05)
     show_cam = st.checkbox("Tampilkan Grad-CAM", value=True)
 
-tab_kenali, tab_galeri, tab_performa = st.tabs(["Kenali Motif", "Galeri Motif", "Performa Model"])
+tab_kenali, tab_kuis, tab_galeri, tab_performa = st.tabs(
+    ["Kenali Motif", "Kuis Tebak Batik", "Galeri Motif", "Performa Model"])
+
+def soal_baru():
+    label = random.choice([c for c in class_names if daftar_foto(c)])
+    pilihan = random.sample([c for c in class_names if c != label], min(3, len(class_names) - 1)) + [label]
+    random.shuffle(pilihan)
+    st.session_state.soal = {"label": label, "foto": str(random.choice(daftar_foto(label))),
+                             "pilihan": pilihan, "jawab": None}
+
+
+def jawab(pilihan):
+    soal = st.session_state.soal
+    soal["jawab"] = pilihan
+    st.session_state.total += 1
+    st.session_state.benar += pilihan == soal["label"]
+
+
+with tab_kuis:
+    if not any(daftar_foto(c) for c in class_names):
+        st.info("Foto kuis belum ada. Jalankan make_gallery.py dulu.")
+    else:
+        st.session_state.setdefault("benar", 0)
+        st.session_state.setdefault("total", 0)
+        if "soal" not in st.session_state:
+            soal_baru()
+        soal = st.session_state.soal
+        st.metric("Skor kamu", f"{st.session_state.benar} / {st.session_state.total}")
+        kiri, kanan = st.columns([1, 2])
+        kiri.image(soal["foto"], width="stretch")
+        with kanan:
+            st.markdown("**Motif apa ini?**")
+            for pilihan in soal["pilihan"]:
+                st.button(get_info(pilihan)[0], key=f"pilih_{pilihan}", on_click=jawab,
+                          args=(pilihan,), disabled=soal["jawab"] is not None, width="stretch")
+            if soal["jawab"] is not None:
+                judul, daerah, teks = get_info(soal["label"])
+                if soal["jawab"] == soal["label"]:
+                    st.success(f"Benar! Ini {judul}.")
+                else:
+                    st.error(f"Belum tepat. Ini {judul}.")
+                st.markdown(f"**Daerah:** {daerah}. {teks}")
+                st.button("Soal berikutnya", type="primary", on_click=soal_baru)
 
 with tab_galeri:
     kolom = st.columns(4)
     for i, label in enumerate(class_names):
         judul, daerah, teks = get_info(label)
         with kolom[i % 4].container(border=True):
-            contoh = MODEL_DIR / "contoh" / f"{label}.jpg"
-            if contoh.exists():
-                st.image(str(contoh))
+            foto = sorted((MODEL_DIR / "contoh").glob(f"{label}_*.jpg"))
+            if foto:
+                st.image(str(foto[0]), width="stretch")
             st.markdown(f"**{judul}**")
             st.caption(f"{daerah}. {teks}")
+            if len(foto) > 1:
+                with st.expander(f"Lihat {len(foto) - 1} foto lain"):
+                    for j, sel in enumerate(st.columns(2)):
+                        for f in foto[1:][j::2]:
+                            sel.image(str(f), width="stretch")
 
 with tab_performa:
     st.write("Hasil pada data test (gambar asli yang tidak dipakai untuk training).")
@@ -115,7 +209,7 @@ with tab_kenali:
                 model = load_model(filename)
                 x = prepare(img, preprocess)
                 mulai = time.perf_counter()
-                prob = model.predict(x, verbose=0)[0]
+                prob = model(x, training=False).numpy()[0]
                 hasil[nama] = (model, x, prob, (time.perf_counter() - mulai) * 1000)
 
         gabung = w_resnet * hasil["ResNet50"][2] + (1 - w_resnet) * hasil["MobileNetV2"][2]
@@ -132,6 +226,17 @@ with tab_kenali:
                 st.warning("Model kurang yakin. Pertimbangkan juga tebakan lain di bawah.")
             for i in top:
                 st.progress(float(gabung[i]), text=f"{get_info(class_names[i])[0]}: {gabung[i]:.1%}")
+
+        data, vektor = indeks_galeri(tuple(class_names))
+        if data:
+            st.subheader("Batik serupa")
+            st.caption("Foto di galeri yang cirinya paling mirip menurut MobileNetV2.")
+            model, x = hasil["MobileNetV2"][:2]
+            mirip = vektor @ fitur(model, x)
+            for col, i in zip(st.columns(4), mirip.argsort()[::-1][:4]):
+                label, f = data[i]
+                col.image(str(f), width="stretch")
+                col.caption(f"{get_info(label)[0]} (kemiripan {mirip[i]:.0%})")
 
         st.subheader("Perbandingan model")
         for col, (nama, (model, x, prob, ms)) in zip(st.columns(2), hasil.items()):
